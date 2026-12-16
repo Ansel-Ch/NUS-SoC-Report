@@ -1,0 +1,11 @@
+# Test-set evaluation of every pilot run's final adapter (2026-10-17)
+test_headroom_s0 mkdir -p $FYP/runs/test_headroom_s0 && python evaluate_adapter.py --adapter $FYP/runs/headroom_s0/final/adapter --split test --out $FYP/runs/test_headroom_s0/summary
+test_dts_s0 mkdir -p $FYP/runs/test_dts_s0 && python evaluate_adapter.py --adapter $FYP/runs/dts_s0/final/adapter --split test --out $FYP/runs/test_dts_s0/summary
+test_uniform_s0 mkdir -p $FYP/runs/test_uniform_s0 && python evaluate_adapter.py --adapter $FYP/runs/uniform_s0/final/adapter --split test --out $FYP/runs/test_uniform_s0/summary
+test_static_qwen3b_s0 mkdir -p $FYP/runs/test_static_qwen3b_s0 && python evaluate_adapter.py --adapter $FYP/runs/static_qwen3b_s0/final/adapter --split test --out $FYP/runs/test_static_qwen3b_s0/summary
+test_static_phi4mini_s0 mkdir -p $FYP/runs/test_static_phi4mini_s0 && python evaluate_adapter.py --adapter $FYP/runs/static_phi4mini_s0/final/adapter --split test --out $FYP/runs/test_static_phi4mini_s0/summary
+test_static_coder7b_s0 mkdir -p $FYP/runs/test_static_coder7b_s0 && python evaluate_adapter.py --adapter $FYP/runs/static_coder7b_s0/final/adapter --split test --out $FYP/runs/test_static_coder7b_s0/summary
+test_static_qwen7b_s0 mkdir -p $FYP/runs/test_static_qwen7b_s0 && python evaluate_adapter.py --adapter $FYP/runs/static_qwen7b_s0/final/adapter --split test --out $FYP/runs/test_static_qwen7b_s0/summary
+test_static_phi4_s0 mkdir -p $FYP/runs/test_static_phi4_s0 && python evaluate_adapter.py --adapter $FYP/runs/static_phi4_s0/final/adapter --split test --out $FYP/runs/test_static_phi4_s0/summary
+test_ctrl_corr_s0 mkdir -p $FYP/runs/test_ctrl_corr_s0 && python evaluate_adapter.py --adapter $FYP/runs/ctrl_corr_s0/final/adapter --split test --out $FYP/runs/test_ctrl_corr_s0/summary
+test_sft_uniform_s0 mkdir -p $FYP/runs/test_sft_uniform_s0 && python evaluate_adapter.py --adapter $FYP/runs/sft_uniform_s0/final/adapter --split test --out $FYP/runs/test_sft_uniform_s0/summary

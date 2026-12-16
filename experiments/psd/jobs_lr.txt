@@ -1,0 +1,7 @@
+# Learning-rate check (2026-10-17): 60 rounds on one arm, current vs 5x learning rate
+lr2e-5_math python train.py --run lr2e-5_math --selector fixed --arm qwen7b:math --providers qwen7b --budget 1e9 --max_rounds 60 --lr 2e-5 --checkpoints --seed 0
+lr2e-5_kodcode python train.py --run lr2e-5_kodcode --selector fixed --arm qwen7b:kodcode --providers qwen7b --budget 1e9 --max_rounds 60 --lr 2e-5 --checkpoints --seed 0
+lr2e-5_countdown3 python train.py --run lr2e-5_countdown3 --selector fixed --arm qwen7b:countdown3 --providers qwen7b --budget 1e9 --max_rounds 60 --lr 2e-5 --checkpoints --seed 0
+lr1e-4_math python train.py --run lr1e-4_math --selector fixed --arm qwen7b:math --providers qwen7b --budget 1e9 --max_rounds 60 --lr 1e-4 --checkpoints --seed 0
+lr1e-4_kodcode python train.py --run lr1e-4_kodcode --selector fixed --arm qwen7b:kodcode --providers qwen7b --budget 1e9 --max_rounds 60 --lr 1e-4 --checkpoints --seed 0
+lr1e-4_countdown3 python train.py --run lr1e-4_countdown3 --selector fixed --arm qwen7b:countdown3 --providers qwen7b --budget 1e9 --max_rounds 60 --lr 1e-4 --checkpoints --seed 0
