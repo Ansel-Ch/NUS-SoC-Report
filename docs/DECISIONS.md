@@ -98,7 +98,7 @@ Four lines per entry: options, choice and reason, evidence, what would change it
 **D-007 Code checker: the program and its tests run in separate sandboxes.** Closes D-003, whose seven bugs are fixed.
 - Options: harden the shared process (secret result tag, blocked names); or a second sandbox that returns plain data only.
 - Choice: two sandboxes. A shared process can always be patched by the program; a pipe carrying plain values cannot.
-- Evidence: 11 attacks fail in `tests/test_tasks.py`. References: 2,947 of 3,000 pass both checkers, 52 only the old.
+- Evidence: 10 attacks fail in `tests/test_tasks.py`. References: 2,947 of 3,000 pass both checkers, 52 only the old.
   39,100 saved code answers rescored: 181 lost, 128 gained, no run moves by over 0.9 points. Countdown and MATH: 0 changes in 76,600.
   Correction to D-003: evaluation answers *were* saved (`test_*`, `ckpteval_*`), and none had forged a pass. Costs about 40% more scoring time.
 - Would change it: a domain whose tests need mocks, files in memory or returned objects.
