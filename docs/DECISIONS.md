@@ -1,0 +1,94 @@
+# Decision log
+
+Four lines per entry: options, choice and reason, evidence, what would change it. Newest section last.
+`P-` entries are imported from the preliminary study (`~/fyp/STEP5_DECISIONS.md`, status as of October 2026).
+
+## Imported from the preliminary study
+
+**P-01 Domains** (2026-10-10). Status: in force.
+- Options: GSM8K, MBPP, 4-number Countdown; or MATH levels 3-5, KodCode medium+hard, 3-number Countdown.
+- Choice: the second set. GSM8K was saturated, MBPP has 974 problems, and 4-number Countdown is nearly unlearnable.
+- Evidence: teachers 94-97% on GSM8K; 4-number puzzles 0.8% student accuracy, 6% informative groups (screen, 200 prompts).
+- Would change it: no progress on MATH or code in session 8, even with a larger student.
+
+**P-02 Teacher pool.** Status: **reversed** on 2026-11-13 to Qwen-only.
+- Options: Phi-4, Qwen-7B, Coder-7B, Qwen-3B, Phi-4-mini, degraded Phi-4; or the three Qwen models only.
+- Choice: first six, then Qwen-3B, 7B and Coder-7B, because token-level KL needs a shared tokenizer.
+- Evidence: screen; cross-tokenizer distillation recovered far less in the motivating experiment (thesis Chapter 3).
+- Would change it: session 6 finding the three too alike or unhelpful.
+
+**P-03 Reward (old D1).** Status: **reversed** on 2026-11-13 to ground truth.
+- Options: majority match, vote share, normalised vote share, ground truth.
+- Choice: normalised vote share, for the black-box setting. Replaced when the problem became white-box.
+- Evidence: signal per batch equal to or above ground truth on MATH and code, below it on Countdown (screen).
+- Would change it: nothing in the current plan uses agreement reward.
+
+**P-04 Degraded teacher (old D2).** Status: dropped with the Phi models.
+- Options: corrupt per response or per prompt, at 0.3 or 0.5.
+- Choice: per prompt at 0.3, as a validity check, because majority voting hides per-response corruption.
+- Evidence: measured ceilings matched (1-p)M. Later found: 45 of 614 "corrupted" KodCode prompts kept their old answer.
+- Would change it: a need for a known-bad teacher in the white-box setting.
+
+**P-05 Selector (old D3).** Status: **reversed** twice, now learned gain per round.
+- Options: headroom per cost; headroom x learned efficiency; discounted Thompson sampling; learned gain per round.
+- Choice: learned gain per round. Headroom predicted progress badly, and without a budget price has no role.
+- Evidence: the pilot's headroom selector spent 320 of 400 rounds stuck on MATH; H3 was not supported
+  (`test_main_headroomL_*` minus `test_main_static_qwen7b_*` = +0.007 [-0.011, +0.026]).
+- Would change it: session 4's simulator or session 9's domain-only comparison.
+
+**P-06 Budget (old D4).** Status: **reversed** on 2026-11-13; runs are now a fixed number of rounds.
+- Options: query budget 2,400; or no budget and 100 rounds of 100 prompts.
+- Choice: no budget, after feedback on the interim report reframed the work as curriculum learning.
+- Evidence: not an empirical decision.
+- Would change it: a return to the black-box, priced setting.
+
+**P-07 Warm start (old D5).** Status: in force.
+- Options: SFT warm start; or none, with 3-number Countdown.
+- Choice: none, because SFT traces would add another teacher and confound teacher choice.
+- Evidence: Countdown rose from 0.17-0.19 to 0.64-0.72 without it in all four `free_*` runs (selection set, one seed).
+- Would change it: reward-only stalling on Countdown.
+
+**P-08 Learning rate.** Status: open again, both rates are in the session 6 pilot.
+- Options: 2e-5 or 1e-4.
+- Choice: 2e-5 at 8 prompts per round. At 100 prompts per round 1e-4 was faster but less stable.
+- Evidence: `free_eff_lr1e4_s0` against `free_eff_s0`, one seed each, agreement reward.
+- Would change it: the session 6 pilot with ground-truth reward.
+
+## Session 0 (2026-12-16)
+
+**D-001 Where the code lives.** Reverses the October choice to keep it out of this repo.
+- Options: a local repo in `~/fyp/psd`; or `experiments/psd` here.
+- Choice: `experiments/psd`, decided by Ansel. One history for code and thesis; the original is frozen.
+- Evidence: scanned for tokens and passwords, none found. The first commit is a verbatim copy.
+- Would change it: a need to publish the thesis without the code.
+
+**D-002 Reward-only arm.** Settled.
+- Options: teachers only; or teachers plus a reward-only signal.
+- Choice: include it. The supervisor has agreed (Ansel, 2026-12-16).
+- Evidence: not an empirical decision.
+- Would change it: experiment 1 showing reward-only adds nothing after a teacher.
+
+**D-003 Checker bugs: pin now, fix before training.**
+- Options: fix in session 0; or record them as strict expected-failure tests and fix next.
+- Choice: pin them. Session 0 is an audit, and changing a checker changes the meaning of old scores.
+- Evidence: `tests/test_tasks.py`. Old Countdown results look safe: none of 8,682 correct answers uses these forms.
+  No cached teacher program prints the result tag. Student programs in old runs were not saved, so they are unchecked. Ground-truth reward gives the student a reason to find them.
+- Would change it: nothing; no ground-truth run starts while these tests still xfail.
+
+**D-004 Add the monitor split beside the old splits.**
+- Options: rebuild all splits with a fourth part; or draw monitor from unused items.
+- Choice: unused items. Ids are positional, so a rebuild would break the cache and the old comparisons.
+- Evidence: unused items: Countdown 3,862, MATH 3,078 (train), KodCode about 62,000 before the reference check.
+- Would change it: a content overlap that cannot be removed item by item.
+
+**D-005 The central contrast with D3-MOPD holds.**
+- Options: trust the plan's description; or read the paper.
+- Choice: read it (arXiv 2608.24987v2). It adapts the domain mixture from KL, with one fixed teacher per domain.
+- Evidence: its Equations 1 to 6 and Table 3, copied into `DESIGN.md` section 7. The thesis does not cite it yet.
+- Would change it: a later version, or a rival that also chooses the teacher (searched again in session 11).
+
+**D-006 Lint scope.**
+- Options: lint everything; or leave out the finished screening and analysis scripts.
+- Choice: leave those out. They are a record and go in session 10; cleaning them now risks altering it.
+- Evidence: most of their warnings are style, and `ca_analysis/paired.py` runs another script with `exec`.
+- Would change it: reusing one of them, which then joins the linted set.

@@ -9,7 +9,6 @@ import argparse
 import ast
 import json
 import os
-import random
 
 from datasets import load_dataset
 
@@ -134,7 +133,6 @@ def kodcode():
     import re
     from concurrent.futures import ProcessPoolExecutor
 
-    from tasks import run_code
 
     kc = load_dataset("KodCode/KodCode-V1", split="train")
     keep = kc.filter(lambda r: r["style"] == "instruct" and len(r["test_info"]) == 1

@@ -1,13 +1,14 @@
 #!/bin/bash
 # Runs a queue of jobs on idle GPUs, at most MAX_GPUS at a time (shared machine).
-# Queue file: one job per line, "<run_name> <command...>", run from ~/fyp/psd; '#' lines are ignored.
+# Queue file: one job per line, "<run_name> <command...>", run from this folder; '#' lines are ignored.
 # A job is done when $FYP/runs/<run_name>/summary.json exists (train.py writes it; SFT jobs end with
 # `evaluate_adapter.py --out $FYP/runs/<run_name>/summary`); done jobs are skipped.
-# Launch detached: setsid nohup ~/fyp/psd/run_queue.sh jobs.txt > ~/fyp/queue.log 2>&1 < /dev/null &
+# Launch detached: setsid nohup experiments/psd/run_queue.sh jobs.txt > ~/fyp/queue.log 2>&1 < /dev/null &
 set -o pipefail
 source ~/fyp/env.sh
-cd ~/fyp/psd
-QUEUE_FILE=$1
+QUEUE_FILE=$(realpath "$1")
+HERE=$(cd "$(dirname "$0")" && pwd)
+cd "$HERE"
 MAX_GPUS=${MAX_GPUS:-2}
 mkdir -p $FYP/runs/logs
 declare -A GPU_OF
@@ -28,7 +29,7 @@ while read -r name cmd; do
     if [ ${#GPU_OF[@]} -lt $MAX_GPUS ]; then
       claimed=" ${GPU_OF[*]:-} "
       gpu=""
-      for g in $(~/fyp/freegpu.sh | tr , ' '); do [[ "$claimed" == *" $g "* ]] || { gpu=$g; break; }; done
+      for g in $("$HERE/freegpu.sh" | tr , ' '); do [[ "$claimed" == *" $g "* ]] || { gpu=$g; break; }; done
       [ -n "$gpu" ] && break
     fi
     sleep 60

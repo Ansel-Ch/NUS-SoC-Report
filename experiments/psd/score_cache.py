@@ -21,7 +21,7 @@ def main():
                 continue
             domain, split = name[:-len(".jsonl")].split(".")
             path = f"{d_out}/{name}"
-            recs = [json.loads(l) for l in open(path)]
+            recs = [json.loads(line) for line in open(path)]
             if all("answers" in r for r in recs):
                 continue
             items = {it["id"]: it for it in load(domain, split)}  # by id, so --limit caches score too

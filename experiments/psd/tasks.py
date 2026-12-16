@@ -28,7 +28,7 @@ import sys
 import tempfile
 from collections import Counter
 
-sys.path.insert(0, os.path.expanduser("~/NUS-SoC-Report/experiments/ctkd_vs_gkd"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ctkd_vs_gkd"))
 import countdown as cd  # noqa: E402  (reuse the scorer from the GOLD-vs-GKD experiment)
 
 DOMAINS = ("countdown", "countdown3", "gsm8k", "code", "math", "kodcode")
@@ -42,7 +42,7 @@ CODE_SUFFIX = "\nWrite the complete Python function in a single ```python code b
 
 def load(domain, split, n=None):
     with open(f"{DATA}/{domain}/{split}.jsonl") as f:
-        items = [json.loads(l) for l in f]
+        items = [json.loads(line) for line in f]
     return items[:n] if n else items
 
 
@@ -268,7 +268,7 @@ def run_code(code, gt, timeout=30):
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
             # Only our own tagged line counts: a crashed runner can leave the student's printed output
             # (for example "[1, 2]") as the last line, which must not be read as the result.
-            tagged = [l for l in p.stdout.splitlines() if l.startswith("__PSD_RESULT__")]
+            tagged = [line for line in p.stdout.splitlines() if line.startswith("__PSD_RESULT__")]
             res = json.loads(tagged[-1][len("__PSD_RESULT__"):]) if tagged else None
             if not isinstance(res, dict) or "ok" not in res:
                 return {"ok": False, "passed": [], "outputs": [], "err": "no_result"}

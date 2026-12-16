@@ -16,15 +16,24 @@ from arm_selectors import SELECTORS
 from providers import PRICES
 
 CEIL = {  # selection-set majority-vote accuracy (Table imp:tab:pool)
-    "phi4": (0.874, 0.804, 0.686), "qwen7b": (0.810, 0.750, 0.580), "coder7b": (0.620, 0.678, 0.612),
-    "qwen3b": (0.538, 0.690, 0.462), "phi4mini": (0.616, 0.618, 0.558), "phi4_degraded": (0.614, 0.532, 0.492)}
+    "phi4": (0.874, 0.804, 0.686),
+    "qwen7b": (0.810, 0.750, 0.580),
+    "coder7b": (0.620, 0.678, 0.612),
+    "qwen3b": (0.538, 0.690, 0.462),
+    "phi4mini": (0.616, 0.618, 0.558),
+    "phi4_degraded": (0.614, 0.532, 0.492),
+}
 DOMS = ("countdown3", "math", "kodcode")
 START = {"countdown3": 0.20, "math": 0.45, "kodcode": 0.42}
 CAP = {"countdown3": 0.80, "math": 0.55, "kodcode": 0.50}
 # per-round rate towards CAP; Countdown from the pilot, MATH and code nearly zero
-RATE = {"countdown3": dict(qwen3b=0.0072, phi4mini=0.0097, qwen7b=0.0062, coder7b=0.0008, phi4=0.0105,
-                           phi4_degraded=0.0070),
-        "math": {k: 0.0002 for k in PRICES}, "kodcode": {k: 0.0003 for k in PRICES}}
+RATE = {
+    "countdown3": dict(
+        qwen3b=0.0072, phi4mini=0.0097, qwen7b=0.0062, coder7b=0.0008, phi4=0.0105, phi4_degraded=0.0070
+    ),
+    "math": {k: 0.0002 for k in PRICES},
+    "kodcode": {k: 0.0003 for k in PRICES},
+}
 
 
 def run(selector, seed, noise=0.03, B=2400, b=8, L=10, T=400):
@@ -49,7 +58,11 @@ def run(selector, seed, noise=0.03, B=2400, b=8, L=10, T=400):
             k, d = arm
             true[d] += RATE[d][k] * (CAP[d] - true[d])
             c = b * PRICES[k]
-            spent += c; cost += c; t += 1; n += 1; rounds_cd += d == "countdown3"
+            spent += c
+            cost += c
+            t += 1
+            n += 1
+            rounds_cd += d == "countdown3"
             spend_by[arm] = spend_by.get(arm, 0) + c
         acc = meas()
         sel.update(arm, before, acc, cost, rounds=n)
@@ -76,10 +89,14 @@ if __name__ == "__main__":
         for s in ("uniform", "efficiency"):
             res = [run(s, i, noise=0.02, B=float("inf"), L=a.L, T=a.T) for i in range(a.sims)]
             m = lambda j: st.mean(r[j] for r in res)  # noqa: E731
-            print(f"{s:12s} utility {m(0):.3f} (sd {st.stdev(r[0] for r in res):.3f})  countdown {m(1):.3f}  "
-                  f"rounds on Countdown {m(6):.0%}")
+            print(
+                f"{s:12s} utility {m(0):.3f} (sd {st.stdev(r[0] for r in res):.3f})  countdown {m(1):.3f}  "
+                f"rounds on Countdown {m(6):.0%}"
+            )
         raise SystemExit
-    print(f"{'selector':18s} {'utility':>8s} {'countdown':>9s} {'budget on Countdown':>20s} {'on degraded':>12s} {'rounds':>7s}")
+    print(
+        f"{'selector':18s} {'utility':>8s} {'countdown':>9s} {'budget on Countdown':>20s} {'on degraded':>12s} {'rounds':>7s}"
+    )
     for s in ("uniform", "headroom", "headroom_learned", "dts", "dts_cost"):
         res = [run(s, i) for i in range(a.sims)]
         m = lambda j: st.mean(r[j] for r in res)  # noqa: E731
@@ -90,10 +107,14 @@ if __name__ == "__main__":
         for i in range(a.sims):
             rng = random.Random(i)
             arms = [(k, d) for d in DOMS]
-            true = dict(START); t = spent = 0
+            true = dict(START)
+            t = spent = 0
             while t < 400:
                 d = DOMS[(t // 10) % 3]
-                if spent + 8 * PRICES[k] > 2400: break
-                true[d] += RATE[d][k] * (CAP[d] - true[d]); spent += 8 * PRICES[k]; t += 1
+                if spent + 8 * PRICES[k] > 2400:
+                    break
+                true[d] += RATE[d][k] * (CAP[d] - true[d])
+                spent += 8 * PRICES[k]
+                t += 1
             res.append(sum(true.values()) / 3)
         print(f"static {k:11s} {st.mean(res):8.3f}")

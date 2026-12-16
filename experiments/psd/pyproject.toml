@@ -1,0 +1,20 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# Scripts of the finished preliminary study: kept as a record, not maintained, deleted in session 10.
+extend-exclude = ["screen.py", "rescore.py", "analyze_screen.py", "degrade.py", "ca_analysis"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+xfail_strict = true
+
+[tool.pyright]
+venvPath = "/home/ansel/fyp"
+venv = ".venv"
+typeCheckingMode = "basic"
+exclude = ["screen.py", "rescore.py", "analyze_screen.py", "degrade.py", "ca_analysis"]
+extraPaths = ["../ctkd_vs_gkd"]
