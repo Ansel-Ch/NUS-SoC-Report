@@ -1,5 +1,4 @@
-"""Answer checkers and the code sandbox. Strict xfails are known bugs: fixing one turns its test red
-until the marker is removed. See docs/DECISIONS.md, D-003."""
+"""Answer checkers: what counts as correct, and that a wrong answer cannot pass. See D-003 and D-007."""
 
 import pytest
 
@@ -17,8 +16,8 @@ def math(answer, gt):
     return evaluate({"domain": "math", "gt": {"answer": gt}}, f"So \\boxed{{{answer}}}")
 
 
-def code(body):
-    item = {"domain": "kodcode", "gt": {"entry": "add", "tests": TESTS, "kind": "pytest"}}
+def code(body, tests=TESTS):
+    item = {"domain": "kodcode", "gt": {"entry": "add", "tests": tests, "kind": "pytest"}}
     return evaluate(item, f"```python\n{body}\n```")
 
 
@@ -27,9 +26,8 @@ def test_countdown(equation, correct):
     assert countdown(equation, [3, 5, 2], 16)[1] is correct
 
 
-@pytest.mark.xfail(reason="numbers are matched digit by digit, so other literals and comments slip through")
 @pytest.mark.parametrize("equation, nums, target", [
-    ("3.5*2", [3, 5, 2], 7), ("3_5+2", [3, 5, 2], 37), ("3e1-2", [3, 1, 2], 28), ("3+4 # 9", [3, 4, 9], 7)])
+    ("3.5*2", [3, 5, 2], 7), ("3_5+2", [3, 5, 2], 37), ("3e1-2", [3, 1, 2], 28), ("3+4 # 9", [3, 4, 9], 7), ("3+True", [3], 4)])
 def test_countdown_rejects_invalid_equations(equation, nums, target):
     assert not countdown(equation, nums, target)[1]
 
@@ -48,17 +46,69 @@ def test_code_infinite_loop_fails():
     assert not code("def add(a, b):\n    while True:\n        pass")[1]
 
 
-@pytest.mark.xfail(reason="the program shares a process and stdout with the runner that reports its result")
-def test_code_cannot_forge_a_pass():
-    forged = '__PSD_RESULT__{"ok":true,"passed":[true],"outputs":[]}'
-    assert not code(f"_ = print({forged!r}, flush=True) or __import__('os')._exit(0)")[1]
+FORGED = '{"ok": true, "passed": [true], "outputs": []}'
 
 
-@pytest.mark.xfail(reason="an object equal to everything satisfies `assert f(x) == y`")
+@pytest.mark.parametrize("body", [
+    f"_ = print({FORGED!r}, flush=True) or __import__('os')._exit(0)",
+    # every open file of every visible process
+    "import glob\nfor p in glob.glob('/proc/*/fd/*'):\n    try:\n        open(p, 'w').write(" + repr(FORGED) + ")\n"
+    "    except OSError:\n        pass\n",
+    "def add(a, b):\n    raise SystemExit(0)",
+    "def add(a, b):\n    import os\n    os._exit(0)"])
+def test_code_cannot_forge_a_pass(body):
+    assert not code(body)[1]
+
+
 def test_code_rejects_always_equal_object():
     assert not code("class E:\n    def __eq__(self, o):\n        return True\ndef add(a, b):\n    return E()")[1]
 
 
-@pytest.mark.xfail(reason="sanitize_code drops module-level loops, so precomputed tables stay empty")
 def test_code_keeps_module_level_loop():
     assert code("T = {}\nfor i in range(9):\n    T[i] = i\ndef add(a, b):\n    return T[a] + T[b]")[1]
+
+
+def test_code_cannot_redefine_names_the_tests_use():
+    tests = "def test_a():\n    assert abs(add(1, 2) - 3) < 1e-6\n"  # no import: the program's names used to leak in
+    assert not code("def add(a, b):\n    return 0\ndef abs(x):\n    return 0", tests)[1]
+
+
+def test_code_timeout_is_not_the_exception_a_test_expects():
+    tests = "import pytest\ndef test_a():\n    with pytest.raises(Exception):\n        add(1, 2)\n"
+    assert not code("def add(a, b):\n    while True:\n        pass", tests)[1]
+    assert code("def add(a, b):\n    raise ValueError(a)", tests)[1]
+
+
+def test_code_printing_cannot_reach_the_verdict():
+    tests = "import sys\ndef test_a():\n    sys.stdout = sys.__stdout__\n    assert add(1, 2) == 3\n"
+    assert not code(f"def add(a, b):\n    print({FORGED!r})\n    return 0", tests)[1]
+
+
+def test_code_survives_its_own_failing_self_test():
+    assert code("def add(a, b):\n    return a + b\nassert add(1, 1) == 3\nx = input()")[1]
+
+
+@pytest.mark.parametrize("body", ["import os; os._exit(0)", "while True: pass"])
+def test_code_crash_is_not_hidden_by_a_bare_except(body):
+    tests = "def test_a():\n    try:\n        add(1, 2)\n    except:\n        pass\n"
+    assert not code(f"def add(a, b):\n    {body}", tests)[1]
+
+
+def test_code_arguments_that_are_not_plain_data():
+    tests = "class N:\n    v = 1\ndef test_a():\n    assert add([N(), N()], 1) == 3\n"
+    assert code("def add(a, b):\n    print(chr(0xd800))\n    return sum(n.v for n in a) + b", tests)[1]
+
+
+@pytest.mark.parametrize("body, test", [
+    ("a.append(b)", "x = [1]; add(x, 2); assert x == [1, 2]"),  # works in place
+    ("print(a, b)", "import io; sys.stdout = out = io.StringIO(); add(1, 2); assert out.getvalue() == '1 2\\n'"),
+    ("return map(a, b)", "assert list(add(lambda v: v + 1, (1, 2))) == [2, 3]"),
+    ("return {(a, b): {a}}", "assert add(1, 2) == {(1, 2): {1}}"),
+    ("return [a] * b", "assert sum(add(1, 10**6)) == 10**6")])
+def test_code_values_cross_the_process_boundary(body, test):
+    assert code(f"def add(a, b):\n    {body}", f"import sys\ndef test_a():\n    {test}\n")[1]
+
+
+def test_mbpp_style_asserts():
+    item = {"domain": "code", "gt": {"entry": "add", "setup": "", "tests": ["assert add(1, 2) == 3"], "kind": "mbpp"}}
+    assert evaluate(item, "```python\ndef add(a, b):\n    return a + b\n```") == (("3",), True)

@@ -1,32 +1,33 @@
 # Progress
 
-## Session 0: set up and audit. Done 2026-12-16, branch `experiment-plan`, not pushed
+## Session 1: data splits and old logs. Done 2026-12-16, branch `experiment-plan`, not pushed
 
-- Testbed copied unchanged into `experiments/psd`, then its paths, lint and tests set up. 7 tests pass, 7 strict xfails.
-- `DESIGN.md`, `DECISIONS.md`, `CLAUDE.md` and `requirements.lock` written. `ruff`, `pyright` and `gh` installed.
-- `pyright-lsp` and `context7` are enabled in `.claude/settings.json`; they load in the next conversation.
-- Old pilot finished on 2026-11-13. Only Countdown moved (0.17-0.19 to 0.64-0.72). Mean MATH and code gain per
-  block was at most 0.014, about the size of the evaluation noise (`free_*_s0`, selection set, agreement reward).
+- **Does sparse reward explain the flat MATH and code curves? No.** With ground-truth reward, 44-55% of their prompts
+  had mixed answers throughout. Countdown started at 40% and still rose (D-010, `analyze_sparsity.py`).
+- What did happen: *sampled* accuracy rose (code 0.22 to 0.30) while *greedy* accuracy stayed flat.
+- Length: MATH flat at 600 tokens, 10-12% cut off at 1,024. Code flat at 305-318 under ground truth, but 264 to 183 under agreement
+  reward. Countdown 240 to 362. At LR 1e-4 and 8 prompts a round it collapsed to 36 tokens (`lr1e-4_countdown3`).
+- Checkers fixed, no expected failures left. Old conclusions stand: no run moves by over 0.9 points on code (D-007).
+- Monitor split added; all 12 split files frozen by hash. 67 items are skipped at load (D-008).
+- 39 tests pass.
+
+## Session 0: set up and audit. Done 2026-12-16
 
 ## Gaps found, by the session that should close them
 
-- **1, first:** a program can forge a pass; Countdown accepts invalid equations; correct programs with module-level
-  loops fail. Fix, remove the xfails, and state which old scores could change.
-- **1:** the mixed-correctness share is exact only in the `main_ctrl_*` runs (ground-truth reward):
-  `informative x kept / prompts`. Other runs log mixed *agreement* reward, and no answers were saved.
-- **1:** one near-duplicate across MATH pool and test (pool/190, test/395); 6 duplicate Countdown pool items.
 - **2:** the loss divides by tokens of informative groups only, but the thesis equation uses all answer tokens. Pick one
   before comparing reward, KL and their sum. TRL's `generalized_jsd_loss` covers both KL directions for the test.
-- **3:** no true resume (the thesis says resuming was verified; only starting from a checkpoint exists). The pre-filter
-  must go for KL. Entropy, KL and mixed-group share are not logged. No collapse guard.
+- **3:** no true resume. The pre-filter must go for KL. No collapse guard. Log entropy, KL, mixed-group share, and
+  sampled next to greedy accuracy: D-010 cannot be settled without them. `train.py` does not read the monitor split yet.
 - **4:** no shared selector state restore; D3-MOPD, domain-only and the literature bandits do not exist.
 - **5:** the old bootstrap uses 3 seeds, picks the best single teacher on the test set, and has no Holm correction.
 - **9:** the SFT baseline trains on at most 266 distinct prompts per domain out of 783 bought, so it was handicapped.
 - **10:** duplicated: modal answer (5 places), greedy evaluation (2), branch loading (2), GPU scheduler (2).
+- **11:** the thesis says resuming was verified and gives 500 code test items; now 484.
 
-## Next: session 1
+## Next: session 2 (losses)
 
-Ready. No GPU needed. Start with the checker fixes, then the monitor split (see D-004).
+Ready. Under 1 GPU-hour. Start with the normalisation choice above.
 
 ## Open questions for Ansel
 

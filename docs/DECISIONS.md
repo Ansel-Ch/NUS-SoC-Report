@@ -92,3 +92,45 @@ Four lines per entry: options, choice and reason, evidence, what would change it
 - Choice: leave those out. They are a record and go in session 10; cleaning them now risks altering it.
 - Evidence: most of their warnings are style, and `ca_analysis/paired.py` runs another script with `exec`.
 - Would change it: reusing one of them, which then joins the linted set.
+
+## Session 1 (2026-12-16)
+
+**D-007 Code checker: the program and its tests run in separate sandboxes.** Closes D-003, whose seven bugs are fixed.
+- Options: harden the shared process (secret result tag, blocked names); or a second sandbox that returns plain data only.
+- Choice: two sandboxes. A shared process can always be patched by the program; a pipe carrying plain values cannot.
+- Evidence: 11 attacks fail in `tests/test_tasks.py`. References: 2,947 of 3,000 pass both checkers, 52 only the old.
+  39,100 saved code answers rescored: 181 lost, 128 gained, no run moves by over 0.9 points. Countdown and MATH: 0 changes in 76,600.
+  Correction to D-003: evaluation answers *were* saved (`test_*`, `ckpteval_*`), and none had forged a pass. Costs about 40% more scoring time.
+- Would change it: a domain whose tests need mocks, files in memory or returned objects.
+
+**D-008 Skip 67 items at load time; leave the split files alone.**
+- Options: keep them; edit the files; or list their ids in `excluded.json`, which `load()` skips.
+- Choice: the list. Ids and cached answers stay valid. No model result was used to choose the items.
+- Evidence: 54 code items whose reference fails the new judge, 12 whose test passes a program that only returns `None`
+  (free reward), and `math/pool/190`, a copy of `math/test/395`. Code is now pool 1,962, selection 488, test 484;
+  MATH pool 1,999. Prompt order per seed therefore differs from the old runs.
+- Would change it: a judge that can handle mocks.
+
+**D-009 Monitor split: 500 unused items per domain, from the same source as selection.**
+- Options: unused training rows for every domain; or each domain's selection source.
+- Choice: the selection source, so both curves are comparable. For MATH that is the train split.
+- Evidence: `tests/test_splits.py` checks file hashes (`splits.json`) and that no problem, compared by content, is in two splits.
+  The refactored builder reproduces the old Countdown and MATH files byte for byte.
+- Would change it: a duplicate that the content key misses. About 15 MATH pool items are near-copies (70% shared
+  8-word runs) of selection or test items, a property of MATH itself; they stay.
+
+**D-010 Sparse reward does not explain the flat MATH and code curves.**
+- Options: sparse reward; or another cause (too little training, or a gain that greedy decoding does not show).
+- Choice: rule sparsity out as the main cause. Keep KL on the plan, but not with "reward is too sparse" as the reason.
+- Evidence: `analyze_sparsity.py` on `ctrl_corr_s0`, `main_ctrl_s0-2` (ground truth, 8 prompts a round). Mixed prompts, first to last third:
+  MATH 0.55 to 0.48, code 0.46 to 0.45, Countdown 0.40 to 0.68. Countdown began with the *least* signal and rose.
+  Greedy test gain (`test_main_ctrl_s0-2`): MATH -0.009 [-0.043, 0.025], code +0.016 [-0.015, 0.047], Countdown +0.393.
+  Sampled accuracy did rise: MATH 0.39 to 0.45, code 0.22 to 0.30. Likely the student became surer of answers it
+  already preferred. That is a reading, not a test: entropy was not logged.
+- Would change it: session 6 showing entropy steady while sampled accuracy rises, or more prompts per round moving greedy accuracy.
+
+**D-011 White-box training is already the plan; there is no black-box fallback to leave.**
+- Options: treat white-box distillation as a fallback; or as the main route.
+- Choice: main route. Ansel is open to it (2026-12-16), and P-02 and P-03 already moved to it. All black-box results are old.
+- Evidence: not an empirical decision. D-010 makes the KL test on MATH and code (session 7) the one that matters most.
+- Would change it: session 7 finding that a teacher's KL adds nothing on either domain.

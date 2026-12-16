@@ -1,5 +1,5 @@
 """Add canonical answers to cached provider responses. `correct` is added only on labelled splits
-(selection, test); pool records get answers only, so ground truth cannot leak into training.
+(selection, monitor, test); pool records get answers only, so ground truth cannot leak into training.
 Usage: python score_cache.py phi4 [qwen7b ...]
 """
 
@@ -10,7 +10,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 from tasks import evaluate_pair, load
 
-LABELLED = ("selection", "test")
+LABELLED = ("selection", "monitor", "test")
 
 
 def main():

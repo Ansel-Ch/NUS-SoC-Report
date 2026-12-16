@@ -21,8 +21,8 @@ Thesis: `export PATH=$HOME/fyp/texlive/bin/x86_64-linux:$PATH; latexmk -pdf -out
 ## Layout
 
 - `experiments/psd/` is the live testbed. `~/fyp/psd` is the frozen original behind the old runs: do not edit it.
-- `train.py` round loop; `arm_selectors.py` selectors; `tasks.py` prompts, checkers, sandbox; `providers.py` cached
-  teacher answers; `build_splits.py` data; `evaluate_adapter.py` greedy evaluation; `run_queue.sh` GPU queue.
+- `train.py` round loop; `arm_selectors.py` selectors; `tasks.py` prompts, checkers; `sandbox.py` runs generated code
+  (program and tests in separate sandboxes); `providers.py` cached teacher answers; `build_splits.py` data; `evaluate_adapter.py` greedy evaluation; `run_queue.sh` GPU queue.
 - `experiments/ctkd_vs_gkd/` earlier experiment; `tasks.py` imports its `countdown.py`.
 - `~/fyp/{data,cache,runs,hf_cache}` stay outside git. A run is `runs/<name>/` with `config.json`, `log.jsonl`,
   `summary.json`, `ckpt_*`, `final/`.
@@ -30,15 +30,16 @@ Thesis: `export PATH=$HOME/fyp/texlive/bin/x86_64-linux:$PATH; latexmk -pdf -out
 
 ## Traps
 
-- **Rewards can be forged.** A generated program can print a fake pass, and Countdown accepts `3.5*2`. Seven strict
-  xfail tests in `tests/test_tasks.py` pin these. Fix them before any ground-truth training run.
-- **Never rerun `build_splits.py`.** Ids are positional and KodCode membership depends on timing, so a rerun would
-  silently pair cached answers with the wrong prompts. Add new splits with a separate function.
+- **Never let a generated program share a process, folder of tests or stdout with its judge**, or rewards can be
+  forged. Only plain return values may cross (`sandbox.py`). `tests/test_tasks.py` holds the known attacks.
+- **Splits are frozen.** `splits.json` has their hashes. Ids are positional, so `build_splits.py` refuses to replace a
+  file; add new splits with a separate function. `load()` skips the items in `excluded.json`.
+- **Greedy and sampled accuracy can disagree**: old runs raised only the sampled one on MATH and code. Report both.
 - **No true resume.** `--init_from` restores adapter, optimiser and prompt pointer, but not round, selector, RNG.
 - `train.py` drops prompts whose answers all agree and divides the loss by the tokens of *informative* groups only.
   The first is wrong for KL; the second differs from the thesis equation.
 - Logit widths differ: 151,936 (student, 3B) against 152,064 (7B, Coder-7B).
-- The selection set drives the selector *and* drew the old learning curves. Use the monitor set for curves.
+- Learning curves come from the `monitor` split. Selectors may read only `selection`.
 - Do not name a module `selectors.py`: it shadows the standard library.
 - vLLM needs a fixed `--kv_gib`; its profiler counts other processes' memory. One run per GPU.
 - GPUs are shared with no scheduler: at most two, idle only. Another user can take one before a job starts.

@@ -18,7 +18,7 @@ def main():
     ap.add_argument("--student", default="Qwen/Qwen2.5-1.5B-Instruct")
     ap.add_argument("--adapter")
     ap.add_argument("--lora_r", type=int, default=16)
-    ap.add_argument("--split", default="test", choices=["selection", "test"])
+    ap.add_argument("--split", default="test", choices=["selection", "monitor", "test"])
     ap.add_argument("--domains", nargs="+", default=list(DOMAINS))
     ap.add_argument("--n", type=int, default=None)
     ap.add_argument("--max_tokens", type=int, default=1024)

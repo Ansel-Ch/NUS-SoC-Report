@@ -40,7 +40,7 @@ for d in args.domains:
     for split in args.splits:
         items = load(d, split, args.limit)
         path = f"{out}/{d}.{split}.jsonl"
-        if os.path.exists(path) and sum(1 for _ in open(path)) == len(items):
+        if os.path.exists(path) and sum(1 for _ in open(path)) >= len(items):
             print(f"skip {d}.{split}")
             continue
         todo.append((d, split, items, path))

@@ -40,8 +40,9 @@ tokenizer vocabulary before softmax.
 | `math` | MATH (Hendrycks) | levels 3-5; pool and selection from train split, test from test split |
 | `kodcode` | KodCode-V1 | one function, medium or hard, reference passes in the sandbox |
 
-Per domain: pool 2,000 (training), selection 500 (selector feedback only), test 500 (final results only), and from
-session 1 **monitor** 500 (learning curves only; selectors never see it).
+Per domain: pool 2,000 (training), selection 500 (selector feedback only), test 500 (final results only) and
+**monitor** 500 (learning curves only; selectors never see it), drawn from the same source as selection. Hashes are in
+`experiments/psd/splits.json`. `load()` skips the items in `excluded.json`; sizes after that are in D-008.
 
 Canonical answers: Countdown = value of the expression if it uses exactly the given numbers; MATH = Math-Verify
 normal form of the last `\boxed{}`; code = outputs on the test inputs. Correctness is a separate check.
@@ -118,7 +119,7 @@ Gates:
 |---|---|---|
 | Update | reward + λ x reverse KL every round | one signal per round; the sum is a baseline |
 | Arms | 3 teachers x 3 domains | adds `reward` as a fourth signal |
-| Learning curves | drawn on selection | drawn on the new monitor set |
+| Learning curves | drawn on selection | drawn on the monitor set |
 | Seeds | 3 | 5 |
 | H1, H2 rule | best teacher differs, intervals exclude zero | two-way reversal after Holm |
 | H3 rule | reaches best fixed curriculum's final utility in fewer prompts | **not stated**; plan only says to report full minus domain-only |
