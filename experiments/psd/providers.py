@@ -9,11 +9,12 @@ import json
 import os
 from collections import Counter
 
-CACHE = os.path.join(os.environ.get("FYP", os.path.expanduser("~/fyp")), "cache")
+from tasks import DOMAINS, EXCLUDED, FYP, majority
+
+CACHE = os.path.join(FYP, "cache")
 
 PRICES = dict(phi4=2.92, qwen7b=1.00, coder7b=0.98, qwen3b=0.50, phi4mini=0.84, phi4_degraded=2.92)
 POOL = tuple(PRICES)
-DOMAINS = ("countdown3", "math", "kodcode")
 
 
 def key(a):
@@ -37,6 +38,8 @@ class Provider:
                     continue
                 for line in open(path):
                     r = json.loads(line)
+                    if r["id"] in EXCLUDED:
+                        continue  # as `tasks.load` does, so ceilings use the same items as everything else
                     self.answers[r["id"]] = [key(a) for a in r["answers"]]
                     if split == "pool":
                         self.texts[r["id"]] = r["texts"]
@@ -52,9 +55,8 @@ class Provider:
         ok = 0
         for i in ids:
             ans, cor = self.answers[i], self._sel[i]
-            valid = [a for a in ans if a is not None]
-            if valid:
-                m = Counter(valid).most_common(1)[0][0]
+            m = majority(ans)[0]
+            if m is not None:
                 ok += any(c for a, c in zip(ans, cor) if a == m)
         return ok / len(ids) if ids else float("nan")
 
@@ -71,11 +73,8 @@ def norm_reward(student_answers, provider_answers):
 
 
 def majority_reward(student_answers, provider_answers):
-    counts = Counter(a for a in provider_answers if a is not None)
-    if not counts:
-        return [0.0] * len(student_answers)
-    mode = counts.most_common(1)[0][0]
-    return [float(a is not None and a == mode) for a in student_answers]
+    mode = majority(provider_answers)[0]
+    return [float(mode is not None and a == mode) for a in student_answers]
 
 
 REWARDS = dict(norm=norm_reward, maj=majority_reward)

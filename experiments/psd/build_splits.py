@@ -10,16 +10,16 @@ replace a file. `splits.json` holds their hashes, and tests/test_splits.py check
 """
 
 import argparse
-import ast
 import json
 import os
 import re
 from concurrent.futures import ProcessPoolExecutor
+from typing import Any
 
 from datasets import concatenate_datasets, load_dataset
 
-from sandbox import run_code
-from tasks import CODE_SUFFIX, DATA, GSM_SUFFIX, MATH_SUFFIX, SYS, last_boxed, load
+from sandbox import all_passed, run_code
+from tasks import CODE_SUFFIX, DATA, MATH_SUFFIX, SYS, last_boxed, load
 
 SEED = 0
 POOL, SEL, TEST, MONITOR = 2000, 500, 500, 500
@@ -40,78 +40,34 @@ def write(domain, split, items):
     print(f"{domain:10s} {split:10s} {len(items)}")
 
 
-def countdown():
-    def item(r, split, i):
-        return dict(id=f"countdown/{split}/{i}", domain="countdown", messages=r["prompt"],
-                    gt=dict(nums=r["nums"], target=r["target"]))
-
-    test = load_dataset("HuggingFaceTB/Countdown-Task-GOLD", "test", split="test").shuffle(seed=SEED)
-    seen = {(tuple(sorted(r["nums"])), r["target"]) for r in test}
-    train = load_dataset("HuggingFaceTB/Countdown-Task-GOLD", "all", split="train").shuffle(seed=SEED)
-    pool = [r for r in train.select(range(3 * POOL)) if (tuple(sorted(r["nums"])), r["target"]) not in seen]
-    print(f"countdown: {3 * POOL - len(pool)} of {3 * POOL} train candidates overlap test, dropped")
-    write("countdown", "pool", [item(r, "pool", i) for i, r in enumerate(pool[:POOL])])
-    write("countdown", "selection", [item(test[i], "selection", i) for i in range(SEL)])
-    write("countdown", "test", [item(test[i], "test", i - SEL) for i in range(SEL, SEL + TEST)])
-
-
-def _countdown3_item(r, split, i):
+def _countdown3_item(r: Any, split, i):
     return dict(id=f"countdown3/{split}/{i}", domain="countdown3", messages=r["prompt"],
                 gt=dict(nums=r["nums"], target=r["target"]))
 
 
+def _puzzle(r: Any) -> tuple:
+    """Two Countdown rows are the same puzzle if they share numbers (in any order) and target."""
+    return tuple(sorted(r["nums"])), r["target"]
+
+
+def _countdown3_test_rows():
+    """All test-config rows (for the overlap check) and their 3-number ones, in the frozen shuffled order."""
+    test = load_dataset("HuggingFaceTB/Countdown-Task-GOLD", "test", split="test").shuffle(seed=SEED)
+    return test, [r for r in test if len(r["nums"]) == 3]
+
+
 def countdown3():
     """Countdown restricted to 3-number puzzles (D5): the base student solves 0.8% of 4-number ones,
-    leaving almost no GRPO signal. Separate domain so the original countdown screen stays valid."""
-    test = load_dataset("HuggingFaceTB/Countdown-Task-GOLD", "test", split="test").shuffle(seed=SEED)
-    seen = {(tuple(sorted(r["nums"])), r["target"]) for r in test}
-    test = [r for r in test if len(r["nums"]) == 3]
+    leaving almost no GRPO signal."""
+    everything, test = _countdown3_test_rows()
+    seen = {_puzzle(r) for r in everything}
     train = load_dataset("HuggingFaceTB/Countdown-Task-GOLD", "all", split="train").shuffle(seed=SEED)
     pool = [r for r in train.select(range(6 * POOL))
-            if len(r["nums"]) == 3 and (tuple(sorted(r["nums"])), r["target"]) not in seen][:POOL]
+            if len(r["nums"]) == 3 and _puzzle(r) not in seen][:POOL]
     assert len(pool) == POOL and len(test) >= SEL + TEST
     write("countdown3", "pool", [_countdown3_item(r, "pool", i) for i, r in enumerate(pool)])
     write("countdown3", "selection", [_countdown3_item(test[i], "selection", i) for i in range(SEL)])
     write("countdown3", "test", [_countdown3_item(test[i], "test", i - SEL) for i in range(SEL, SEL + TEST)])
-
-
-def gsm8k():
-    def item(r, split, i):
-        ans = float(r["answer"].split("####")[-1].strip().replace(",", ""))
-        return dict(id=f"gsm8k/{split}/{i}", domain="gsm8k",
-                    messages=[{"role": "system", "content": SYS},
-                              {"role": "user", "content": r["question"] + GSM_SUFFIX}],
-                    gt=dict(answer=ans))
-
-    train = load_dataset("openai/gsm8k", "main", split="train").shuffle(seed=SEED)
-    test = load_dataset("openai/gsm8k", "main", split="test")
-    write("gsm8k", "pool", [item(train[i], "pool", i) for i in range(POOL)])
-    write("gsm8k", "selection", [item(train[i], "selection", i - POOL) for i in range(POOL, POOL + SEL)])
-    write("gsm8k", "test", [item(r, "test", i) for i, r in enumerate(test)])  # all 1,319
-
-
-def _mbpp_item(r, split, i):
-    entry = None
-    for node in ast.walk(ast.parse(r["test_list"][0])):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id not in (
-                "set", "sorted", "list", "tuple", "isclose", "abs", "round", "len", "str", "int", "float"):
-            entry = node.func.id
-            break
-    msg = f"{r['text']}\nYour code should pass this test:\n{r['test_list'][0]}{CODE_SUFFIX}"
-    return dict(id=f"code/{split}/{i}", domain="code", src=f"mbpp/{r['task_id']}",
-                messages=[{"role": "system", "content": SYS}, {"role": "user", "content": msg}],
-                gt=dict(entry=entry, setup=r["test_setup_code"], tests=r["test_list"], kind="mbpp"))
-
-
-MBPP_BROKEN = {123, 367, 927}  # reference solution fails its own tests (missing helper / flaky)
-
-
-def mbpp():
-    """Code (MBPP) selection and test splits; kept for the screen, superseded by kodcode."""
-    mb = load_dataset("google-research-datasets/mbpp", "full").filter(lambda r: r["task_id"] not in MBPP_BROKEN)
-    sel = [r for s in ("train", "validation", "prompt") for r in mb[s]]
-    write("code", "selection", [_mbpp_item(r, "selection", i) for i, r in enumerate(sel)])
-    write("code", "test", [_mbpp_item(r, "test", i) for i, r in enumerate(mb["test"])])
 
 
 MATH_SUBJECTS = ["algebra", "counting_and_probability", "geometry", "intermediate_algebra",
@@ -125,7 +81,7 @@ def _math_rows(name):
     return ds.shuffle(seed=SEED)
 
 
-def _math_item(r, split, i):
+def _math_item(r: Any, split, i):
     return dict(id=f"math/{split}/{i}", domain="math", level=r["level"], subject=r["type"],
                 messages=[{"role": "system", "content": SYS},
                           {"role": "user", "content": r["problem"] + MATH_SUFFIX}],
@@ -152,7 +108,7 @@ def _kodcode_rows():
     return keep.shuffle(seed=SEED)
 
 
-def _kodcode_item(r, split, i):
+def _kodcode_item(r: Any, split, i) -> dict:
     info = r["test_info"][0]
     msg = f"{r['question']}\nImplement it as `{info['function_declaration'].strip()}`{CODE_SUFFIX}"
     return dict(id=f"kodcode/{split}/{i}", domain="kodcode", src=f"kodcode/{r['question_id']}",
@@ -177,8 +133,7 @@ def _all_pass(jobs):
 
 
 def _passes(args):
-    r = run_code(*args)
-    return r["ok"] and bool(r["passed"]) and all(r["passed"])
+    return all_passed(run_code(*args))
 
 
 def kodcode():
@@ -196,9 +151,8 @@ def kodcode():
 def monitor():
     """Learning-curve split, added later from rows the other splits never used (D-004, D-009). Each domain
     draws from the source of its selection split, so the two accuracies are comparable."""
-    test = load_dataset("HuggingFaceTB/Countdown-Task-GOLD", "test", split="test").shuffle(seed=SEED)
+    _write_monitor("countdown3", _countdown3_test_rows()[1][SEL + TEST:], _countdown3_item)
     train = _math_rows("train")
-    _write_monitor("countdown3", [r for r in test if len(r["nums"]) == 3][SEL + TEST:], _countdown3_item)
     _write_monitor("math", train.select(range(POOL + SEL, len(train))), _math_item)
     rows = _kodcode_rows().select(range(KODCODE_SAMPLED, KODCODE_SAMPLED + 2 * MONITOR))
     for _ in range(2):  # twice, to drop tests that depend on timing or chance
@@ -222,6 +176,7 @@ def _write_monitor(domain, rows, item):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("domains", nargs="*", default=["countdown", "gsm8k", "mbpp", "math", "kodcode"])
-    for d in ap.parse_args().domains:
-        globals()[d]()
+    builders = dict(countdown3=countdown3, math=math, kodcode=kodcode, monitor=monitor)
+    ap.add_argument("splits", nargs="+", choices=builders, help="each refuses to replace an existing file")
+    for name in ap.parse_args().splits:
+        builders[name]()

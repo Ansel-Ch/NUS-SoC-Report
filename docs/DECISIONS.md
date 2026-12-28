@@ -108,7 +108,7 @@ Four lines per entry: options, choice and reason, evidence, what would change it
 - Choice: the list. Ids and cached answers stay valid. No model result was used to choose the items.
 - Evidence: 54 code items whose reference fails the new judge, 12 whose test passes a program that only returns `None`
   (free reward), and `math/pool/190`, a copy of `math/test/395`. Code is now pool 1,962, selection 488, test 484;
-  MATH pool 1,999. Prompt order per seed therefore differs from the old runs.
+  MATH pool 1,999. Prompt order per seed stays that of the old runs, with these items skipped (D-012).
 - Would change it: a judge that can handle mocks.
 
 **D-009 Monitor split: 500 unused items per domain, from the same source as selection.**
@@ -122,7 +122,7 @@ Four lines per entry: options, choice and reason, evidence, what would change it
 **D-010 Sparse reward does not explain the flat MATH and code curves.**
 - Options: sparse reward; or another cause (too little training, or a gain that greedy decoding does not show).
 - Choice: rule sparsity out as the main cause. Keep KL on the plan, but not with "reward is too sparse" as the reason.
-- Evidence: `analyze_sparsity.py` on `ctrl_corr_s0`, `main_ctrl_s0-2` (ground truth, 8 prompts a round). Mixed prompts, first to last third:
+- Evidence: `report/analyze_sparsity.py` on `ctrl_corr_s0`, `main_ctrl_s0-2` (ground truth, 8 prompts a round). Mixed prompts, first to last third:
   MATH 0.55 to 0.48, code 0.46 to 0.45, Countdown 0.40 to 0.68. Countdown began with the *least* signal and rose.
   Greedy test gain (`test_main_ctrl_s0-2`): MATH -0.009 [-0.043, 0.025], code +0.016 [-0.015, 0.047], Countdown +0.393.
   Sampled accuracy did rise: MATH 0.39 to 0.45, code 0.22 to 0.30. Likely the student became surer of answers it
@@ -134,3 +134,32 @@ Four lines per entry: options, choice and reason, evidence, what would change it
 - Choice: main route. Ansel is open to it (2026-12-16), and P-02 and P-03 already moved to it. All black-box results are old.
 - Evidence: not an empirical decision. D-010 makes the KL test on MATH and code (session 7) the one that matters most.
 - Would change it: session 7 finding that a teacher's KL adds nothing on either domain.
+
+**D-012 Review fixes to the sandbox, the cached answers and the prompt order; the working folder stays shared.**
+- Options for the working folder `/tmp/w`: give judge and worker one each; or keep one shared.
+- Choice: shared. Each sandbox has its own `/tmp`, and all writes go to one host folder that `run_code` measures
+  every 0.2 s: past 64 MB or 10,000 files both are killed and every test fails. bwrap 0.6.1 cannot cap a tmpfs, so
+  `/dev` and the hidden folders are read-only, and `prlimit --fsize` caps a single file. Also fixed: a missing name is an
+  `AttributeError`, so `hasattr` and `from solution import x` work; in-place changes to deque, bytearray and dict
+  subclasses, and to keyword arguments, reach the tests; a timeout or crash records `EXC:Broken` in the canonical
+  answer, as the old runner recorded the exception; a test file naming a Windows-only module no longer crashes the judge.
+  `Provider` skips excluded ids, so headroom ceilings use the same items as `load()`. `train.py` shuffles the pool with
+  excluded ids still in and skips them when drawing, so order and pointer match the old runs.
+- Evidence: separate folders failed 88 reference solutions (85 on kept items: tests write a file for the program
+  or read one it writes). Every reference of the four KodCode splits, run through the old and new sandbox: no
+  kept item changed in a repeat run (items that failed once under load average 36-63 passed 5 of 5 alone);
+  `kodcode/pool/750` and `kodcode/selection/308`, both excluded, now pass. Time for 3,500 items 50 s against 48 s.
+- Would change it: a test that compares two files in `/tmp/w`, which the program could write alike. CLAUDE.md
+  forbids sharing a *folder of tests*; the tests themselves never enter `/tmp/w`, but this is the remaining shared surface.
+
+**D-013 Remove the black-box screening tooling and the old domains before pushing; leave the rewrites to their sessions.**
+- Options: clean up now, on Ansel's request (2026-12-28); or wait for session 10 as the plan says.
+- Choice: now, but only code no later session uses: screening and pilot scripts, job lists, `degrade.py`, the GSM8K,
+  MBPP and 4-number Countdown builders and checkers. All stay in tag `testbed-original`. The figure scripts and
+  `analyze_sparsity.py` moved to `report/`. `DOMAINS` and the modal answer now live in `tasks.py` only.
+  `train.py`, `arm_selectors.py` and `providers.py` were left alone: sessions 2-4 rewrite them.
+- Evidence: rebuilt Countdown and MATH splits, monitor included, match `splits.json` byte for byte; 20,000 saved
+  Countdown and MATH answers score the same before and after; 3,000 code answers too, except canonical answers of
+  programs whose output is random or hash-ordered, which differ between any two runs. `analyze_sparsity.py` reproduces
+  `runs/sparsity_s1.json`; the four thesis figures regenerate.
+- Would change it: a later session needing GSM8K or MBPP; restore them from the tag.

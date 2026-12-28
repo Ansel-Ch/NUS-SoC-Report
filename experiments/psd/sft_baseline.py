@@ -15,8 +15,8 @@ import os
 import random
 from collections import Counter
 
-from providers import DOMAINS, POOL, PRICES, Provider
-from tasks import load
+from providers import POOL, PRICES, Provider
+from tasks import DOMAINS, load, majority
 
 FYP = os.environ["FYP"]
 
@@ -55,10 +55,9 @@ def main():
             spent += PRICES[k]
             bought[f"{k}:{d}"] += 1
             ans = provs[k].answers[i]
-            valid = [a for a in ans if a is not None]
-            if not valid:
+            mode = majority(ans)[0]
+            if mode is None:
                 continue
-            mode = Counter(valid).most_common(1)[0][0]
             text = provs[k].texts[i][ans.index(mode)]
             rows.append(dict(prompt=pools[d][i]["messages"], completion=[{"role": "assistant", "content": text}]))
     random.Random(args.seed).shuffle(rows)

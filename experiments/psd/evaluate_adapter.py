@@ -9,8 +9,7 @@ import json
 import multiprocessing as mp
 from concurrent.futures import ProcessPoolExecutor
 
-from providers import DOMAINS
-from tasks import evaluate_pair, load
+from tasks import DOMAINS, evaluate_pair, load
 
 
 def main():

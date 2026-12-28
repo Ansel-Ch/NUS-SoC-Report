@@ -1,17 +1,14 @@
 """Domains: prompts, answer extraction, ground-truth checks and provider-agreement checks.
 
 Every item is a dict {id, domain, messages, gt}. `gt` holds what the checker needs:
-  countdown: {nums, target}         (both are in the prompt, so validity is checkable without labels)
-  gsm8k:     {answer}               (float)
-  math:      {answer}               (LaTeX of the reference \\boxed{} answer; MATH levels 3-5)
-  code:      {entry, setup, tests, kind="mbpp"}    MBPP: assert strings
-  kodcode:   {entry, tests, kind="pytest"}         KodCode: a pytest file doing `from solution import f`
+  countdown3: {nums, target}                 (both are in the prompt, so validity is checkable without labels)
+  math:       {answer}                       (LaTeX of the reference \\boxed{} answer; MATH levels 3-5)
+  kodcode:    {entry, tests, kind="pytest"}  (a pytest file doing `from solution import f`)
 
 `evaluate(item, text)` -> (canonical answer or None, correct). The canonical answer is hashable:
-  countdown: value of the <answer> equation, rounded, if it uses exactly the given numbers
-  gsm8k:     the final number
-  math:      math-verify's normalised sympy form of the final answer, as a string
-  code / kodcode: tuple of the function's outputs on the test inputs (expected outputs not used)
+  countdown3: value of the <answer> equation, rounded, if it uses exactly the given numbers
+  math:       math-verify's normalised sympy form of the final answer, as a string
+  kodcode:    tuple of the function's outputs on the test inputs (expected outputs not used)
 Agreement between two completions is equality of canonical answers; this is what a provider-derived
 reward can be built on without ground truth.
 
@@ -28,13 +25,12 @@ from collections import Counter
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ctkd_vs_gkd"))
 import countdown as cd  # noqa: E402  (reuse the parser from the GOLD-vs-GKD experiment)
-from sandbox import run_code  # noqa: E402
+from sandbox import all_passed, run_code  # noqa: E402
 
-DOMAINS = ("countdown", "countdown3", "gsm8k", "code", "math", "kodcode")
-DATA = os.path.join(os.environ.get("FYP", os.path.expanduser("~/fyp")), "data")
+DOMAINS = ("countdown3", "math", "kodcode")
+FYP = os.environ.get("FYP", os.path.expanduser("~/fyp"))
+DATA = os.path.join(FYP, "data")
 SYS = "You are a helpful assistant."
-GSM_SUFFIX = ("\nSolve the problem step by step. End your response with the final answer on its own line "
-              "in the form '#### <number>'.")
 MATH_SUFFIX = "\nPlease reason step by step, and put your final answer within \\boxed{}."
 CODE_SUFFIX = "\nWrite the complete Python function in a single ```python code block."
 
@@ -43,37 +39,16 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "excluded.jso
     EXCLUDED = {item_id for ids in json.load(_f).values() for item_id in ids}
 
 
-def load(domain, split, n=None):
+def load(domain, split, n=None, skip_excluded=True):
     with open(f"{DATA}/{domain}/{split}.jsonl") as f:
-        items = [it for it in map(json.loads, f) if it["id"] not in EXCLUDED]
+        items = [it for it in map(json.loads, f) if not (skip_excluded and it["id"] in EXCLUDED)]
     return items[:n] if n else items
 
 
 # ---------------------------------------------------------------- answer extraction
 
-_NUM = re.compile(r"-?\d[\d,]*\.?\d*")
-
-
-def _to_float(s):
-    try:
-        return float(s.replace(",", "").rstrip("."))
-    except ValueError:
-        return None
-
-
 def _round(x):
     return None if x is None else round(x, 4)
-
-
-def gsm_answer(text):
-    m = re.findall(r"####\s*\$?\s*(-?[\d,]*\.?\d+)", text)
-    if m:
-        return _round(_to_float(m[-1]))
-    m = re.findall(r"\\boxed\{([^}]*)\}", text)
-    if m and _NUM.search(m[-1]):
-        return _round(_to_float(_NUM.findall(m[-1])[-1]))
-    nums = _NUM.findall(text)
-    return _round(_to_float(nums[-1])) if nums else None
 
 
 _LATEX = [("\\times", "*"), ("\\cdot", "*"), ("\\div", "/"), ("\\left", ""), ("\\right", ""),
@@ -140,32 +115,37 @@ def extract_code(text):
 
 # ---------------------------------------------------------------- unified interface
 
-def evaluate(item, text):
-    """-> (canonical answer or None, ground-truth correct: bool)."""
-    d, gt = item["domain"], item["gt"]
-    if d in ("countdown", "countdown3"):
-        value = countdown_value(delatex(text), gt["nums"])
-        return _round(value), value is not None and abs(value - gt["target"]) < 1e-5
-    if d == "gsm8k":
-        a = gsm_answer(text)
-        return a, a is not None and abs(a - gt["answer"]) < 1e-4
-    if d == "math":
-        from math_verify import parse, verify
+def _countdown(text, gt):
+    value = countdown_value(delatex(text), gt["nums"])
+    return _round(value), value is not None and abs(value - gt["target"]) < 1e-5
 
-        try:  # pathological answers (e.g. 200-digit numbers) can make sympy raise PrecisionExhausted
-            a, parsed = math_answer(text)
-            if a is None:
-                return None, False
-            return a, bool(verify(parse(f"\\boxed{{{gt['answer']}}}", parsing_timeout=5), parsed, timeout_seconds=5))
-        except Exception:
+
+def _math(text, gt):
+    from math_verify import parse, verify
+
+    try:  # pathological answers (e.g. 200-digit numbers) can make sympy raise PrecisionExhausted
+        a, parsed = math_answer(text)
+        if a is None:
             return None, False
+        return a, bool(verify(parse(f"\\boxed{{{gt['answer']}}}", parsing_timeout=5), parsed, timeout_seconds=5))
+    except Exception:
+        return None, False
+
+
+def _code(text, gt):
     code = extract_code(text)
     if code is None:
         return None, False
     r = run_code(code, gt)
-    if not r["ok"]:
-        return None, False
-    return tuple(r["outputs"]), bool(r["passed"]) and all(r["passed"])
+    return (tuple(r["outputs"]), all_passed(r)) if r["ok"] else (None, False)
+
+
+CHECKERS = {"countdown3": _countdown, "math": _math, "kodcode": _code}
+
+
+def evaluate(item, text):
+    """-> (canonical answer or None, ground-truth correct: bool)."""
+    return CHECKERS[item["domain"]](text, item["gt"])
 
 
 def evaluate_pair(args):

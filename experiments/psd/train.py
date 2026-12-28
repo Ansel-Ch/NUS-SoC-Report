@@ -30,9 +30,9 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import torch
 
-from providers import DOMAINS, POOL, PRICES, REWARDS, Provider
+from providers import POOL, PRICES, REWARDS, Provider
 from arm_selectors import SELECTORS
-from tasks import evaluate_pair, load
+from tasks import DOMAINS, evaluate_pair, load
 
 FYP = os.environ["FYP"]
 
@@ -94,7 +94,9 @@ class Run:
         self.order = {}
         self.ptr = {d: 0 for d in a.domains}
         for d in a.domains:
-            ids = sorted(self.items[d])
+            # Shuffled with the excluded items still in, which `next_prompts` then skips: the order and the
+            # pointer stay those of runs from before the exclusions (D-012).
+            ids = sorted(it["id"] for it in load(d, "pool", skip_excluded=False))
             random.Random(sub_seed(a.seed, d)).shuffle(ids)
             self.order[d] = ids
         self.sel = {d: load(d, "selection") for d in a.domains}
@@ -178,9 +180,11 @@ class Run:
 
     def next_prompts(self, d, b):
         ids = []
-        for _ in range(b):
-            ids.append(self.order[d][self.ptr[d] % len(self.order[d])])
+        while len(ids) < b:
+            i = self.order[d][self.ptr[d] % len(self.order[d])]
             self.ptr[d] += 1
+            if i in self.items[d]:
+                ids.append(i)
         return ids
 
     def progress(self):

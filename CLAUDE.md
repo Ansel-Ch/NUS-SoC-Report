@@ -20,9 +20,11 @@ Thesis: `export PATH=$HOME/fyp/texlive/bin/x86_64-linux:$PATH; latexmk -pdf -out
 
 ## Layout
 
-- `experiments/psd/` is the live testbed. `~/fyp/psd` is the frozen original behind the old runs: do not edit it.
-- `train.py` round loop; `arm_selectors.py` selectors; `tasks.py` prompts, checkers; `sandbox.py` runs generated code
-  (program and tests in separate sandboxes); `providers.py` cached teacher answers; `build_splits.py` data; `evaluate_adapter.py` greedy evaluation; `run_queue.sh` GPU queue.
+- `experiments/psd/` is the live testbed. `~/fyp/psd` (git tag `testbed-original`) is the frozen original behind
+  the old runs, with the screening and pilot scripts since removed: do not edit it.
+- `train.py` round loop; `arm_selectors.py` selectors; `tasks.py` domains, prompts, checkers; `sandbox.py` runs generated
+  code (program and tests in separate sandboxes); `providers.py` cached teacher answers; `build_splits.py` data;
+  `evaluate_adapter.py` greedy evaluation; `run_queue.sh` GPU queue; `report/` thesis figures and analyses of old runs.
 - `experiments/ctkd_vs_gkd/` earlier experiment; `tasks.py` imports its `countdown.py`.
 - `~/fyp/{data,cache,runs,hf_cache}` stay outside git. A run is `runs/<name>/` with `config.json`, `log.jsonl`,
   `summary.json`, `ckpt_*`, `final/`.

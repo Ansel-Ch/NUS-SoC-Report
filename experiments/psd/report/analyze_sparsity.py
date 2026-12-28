@@ -8,18 +8,20 @@ the agreement reward it is mixed *agreement*, so those runs are left out of the 
 Accuracy in the logs is that of sampled answers. The greedy gain on the test set is printed beside it, with the
 scores saved at the time (the checker fixed in session 1 changes code scores slightly, see D-007).
 
-Usage: python analyze_sparsity.py [--out sparsity.json]
+Usage: python report/analyze_sparsity.py [--out sparsity.json]
 """
 
 import argparse
 import json
 import os
+import sys
 
 import numpy as np
 
-from providers import DOMAINS
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from tasks import DOMAINS, FYP  # noqa: E402
 
-RUNS = os.path.join(os.environ.get("FYP", os.path.expanduser("~/fyp")), "runs")
+RUNS = os.path.join(FYP, "runs")
 GROUND_TRUTH = ("ctrl_corr_s0", "main_ctrl_s0", "main_ctrl_s1", "main_ctrl_s2")
 AGREEMENT = ("free_uniform_s0", "free_eff_s0", "free_uniform_lr1e4_s0", "free_eff_lr1e4_s0")
 BOOTSTRAP = 10_000

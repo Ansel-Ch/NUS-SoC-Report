@@ -109,6 +109,40 @@ def test_code_values_cross_the_process_boundary(body, test):
     assert code(f"def add(a, b):\n    {body}", f"import sys\ndef test_a():\n    {test}\n")[1]
 
 
-def test_mbpp_style_asserts():
-    item = {"domain": "code", "gt": {"entry": "add", "setup": "", "tests": ["assert add(1, 2) == 3"], "kind": "mbpp"}}
-    assert evaluate(item, "```python\ndef add(a, b):\n    return a + b\n```") == (("3",), True)
+def test_code_missing_name_is_an_ordinary_attribute_error():
+    tests = ("try:\n    from solution import helper\nexcept ImportError:\n    helper = None\nimport solution\n\n"
+             "def test_a():\n    assert helper is None and not hasattr(solution, 'other') and add(1, 2) == 3\n")
+    assert code("def add(a, b): return a + b", tests)[1]
+
+
+@pytest.mark.parametrize("body, test", [
+    ("def add(q, k=0): q.rotate(1)", "from collections import deque\n    q = deque([1, 2, 3]); add(q); assert q == deque([3, 1, 2])"),
+    ("def add(b, k=0): b.extend(b'!')", "b = bytearray(b'x'); add(b); assert b == bytearray(b'x!')"),
+    ("def add(x, d=None): d['k'] = x", "d = {}; add(1, d=d); assert d == {'k': 1}")])
+def test_code_changes_in_place_reach_the_tests(body, test):
+    assert code(body, f"from solution import add\n\ndef test_a():\n    {test}\n")[1]
+
+
+def test_code_timeout_is_part_of_the_canonical_answer():
+    answer, correct = code("def add(a, b):\n    while True: pass")
+    assert not correct and answer[0] == "EXC:Broken"
+
+
+def test_code_test_using_a_windows_module_name_still_runs():
+    assert code("def add(a, b): return a + b", TESTS + "\nnt = 1\n")[1]
+
+
+@pytest.mark.parametrize("body", [
+    "def add(a, b):\n    open('/tmp/w/big', 'wb').write(b'0' * 2**27)\n    return a + b",
+    "def add(a, b):\n    for i in range(20000): open(f'/tmp/f{i}', 'w').close()\n    return a + b",
+    "import time\ndef add(a, b):\n    f = open('/tmp/w/grow', 'wb')\n    while True: f.write(b'0' * 2**20); f.flush()"])
+def test_code_cannot_fill_the_disk(body):
+    assert not code(body)[1]
+
+
+@pytest.mark.parametrize("path", ["/dev/shm/x", "/tmp/x", "/tmp/w/x"])
+def test_code_writes_only_to_measured_folders(path):
+    """/tmp and /tmp/w are on the measured host folder; /dev is a tmpfs, so read-only."""
+    body = f"try:\n    open('{path}', 'w').write('x'); WROTE = True\nexcept OSError:\n    WROTE = False\ndef add(a, b): return a + b"
+    test = "import solution\n\ndef test_a():\n    assert solution.WROTE\n"
+    assert code(body, test)[1] is (path != "/dev/shm/x")

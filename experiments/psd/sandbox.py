@@ -3,7 +3,8 @@
 Two bubblewrap sandboxes joined only by a pipe pair:
   judge   holds the tests, calls the program through the pipe and reports the verdict to the host
   worker  holds the program; all it can send back is plain data: return values and exception names
-Each has its own process namespace, so the program cannot reach the judge's memory, files or stdout.
+Each has its own process namespace, so the program cannot reach the judge's memory or stdout. They share only
+the working folder (see `run_code`).
 
 This file is all three sides: `run_code` is the host's entry point, `python sandbox.py judge|worker`
 the sandboxed ones.
@@ -21,15 +22,19 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time as _time
 import types
 from collections import Counter, OrderedDict, deque
 from collections.abc import Iterator
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from fractions import Fraction
-from typing import Any
+from typing import Any, cast
 
 LOAD_S, TEST_S, TOTAL_S = 5, 3, 30
+SCRATCH_BYTES = 64 * 2**20  # all files the two sandboxes may write, together
+SCRATCH_FILES = 10_000
+POLL_S = 0.2
 MAX_REPLY = 20_000_000  # characters
 MAX_ITERATOR = 10_000  # items taken from a returned generator
 NO_RESULT = {"ok": False, "passed": [], "outputs": []}
@@ -46,9 +51,11 @@ _DATES = {t.__name__: t for t in (datetime, date, time)}
 def encode(x: Any) -> list:
     """Plain data as nested [type name, payload] pairs. Subclasses are reduced to their base type, so no
     method the program defines (an `__eq__` that is always true, say) reaches the tests."""
-    if x is None or isinstance(x, (bool, int, float, str)):
-        base = next((t for t in (bool, int, float, str) if isinstance(x, t)), None)
-        return ["plain", None if base is None else base(x)]
+    if x is None:
+        return ["plain", None]
+    for base in (bool, int, float, str):  # bool first: it is also an int
+        if isinstance(x, base):
+            return ["plain", base(x)]
     if type(x) is list and set(map(type, x)) <= _JSON:
         return ["plain", x]  # large inputs would time out if encoded one element at a time
     if type(x).__module__ == "numpy" and hasattr(x, "item") and getattr(x, "ndim", None) == 0:
@@ -126,6 +133,8 @@ def _load(code):
 def _handle(module, request):
     import cloudpickle
 
+    if not hasattr(module, request["name"]):
+        return {"missing": True}
     f = getattr(module, request["name"])
     if "call" not in request:
         return {"callable": True} if callable(f) else {"value": encode(f)}
@@ -142,14 +151,19 @@ def _handle(module, request):
         kind = next(c.__name__ for c in type(e).__mro__ if c.__module__ == "builtins")
         return {"raised": kind, "text": [a if isinstance(a, (str, int)) else str(a) for a in e.args],
                 "printed": printed.getvalue()}
-    changed = [_changed(a, before) for a, before in zip(args, cloudpickle.loads(pickled)[0])]
-    return {"value": value, "args": changed, "printed": printed.getvalue()}
+    args_before, kwargs_before = cloudpickle.loads(pickled)
+    changed = [_changed(a, before) for a, before in zip(args, args_before)]
+    kw_changed = {k: _changed(v, kwargs_before[k]) for k, v in kwargs.items()}
+    return {"value": value, "args": changed, "kwargs": kw_changed, "printed": printed.getvalue()}
+
+
+_MUTABLE = (list, dict, set, deque, bytearray)  # the types `_overwrite` can update in place
 
 
 def _changed(after, before):
     """Some functions work in place, so the tests must see what happened to mutable arguments."""
     try:
-        return encode(after) if type(after) in (list, dict, set) and after != before else None
+        return encode(after) if isinstance(after, _MUTABLE) and after != before else None
     except Exception:  # holds objects that cannot be compared or sent: the tests keep their own copy
         return None
 
@@ -210,19 +224,26 @@ class Program:
         if name.startswith("__"):
             raise AttributeError(name)
         reply = self.ask(name=name)
+        if "missing" in reply:
+            raise AttributeError(name)  # so `hasattr` and `from solution import x` behave as usual
         return self.function(name) if "callable" in reply else decode(reply["value"])
 
     def function(self, name):
         def call(*args, **kwargs):
             import cloudpickle
 
-            reply = self.ask(name=name, call=cloudpickle.dumps((args, kwargs)).hex())
+            try:
+                reply = self.ask(name=name, call=cloudpickle.dumps((args, kwargs)).hex())
+            except Broken:
+                self.record("EXC:Broken")  # a timeout or crash is part of the canonical answer too
+                raise
             sys.stdout.write(reply["printed"])  # some tests capture it
             if "raised" in reply:
                 self.record("EXC:" + reply["raised"])
                 raise _exception(reply["raised"], reply["text"])
             value = decode(reply["value"])
-            for old, new in zip(args, reply["args"]):
+            changes = [*zip(args, reply["args"]), *((kwargs[k], v) for k, v in reply["kwargs"].items() if k in kwargs)]
+            for old, new in changes:
                 if new is not None:
                     _overwrite(old, decode(new))
             self.record(repr(value)[:500])
@@ -248,20 +269,29 @@ def _exception(kind, args):
 
 def _overwrite(old, new):
     old.clear()
-    (old.extend if isinstance(old, list) else old.update)(new)
+    (old.extend if isinstance(old, (list, deque, bytearray)) else old.update)(new)
 
 
 def _forgotten_modules(tests):
     """Standard modules that a test file uses but does not import."""
-    names = {n.id for n in ast.walk(ast.parse(tests)) if isinstance(n, ast.Name)}
-    return {n: importlib.import_module(n) for n in names & (sys.stdlib_module_names - set(dir(builtins)))}
+    try:
+        names = {n.id for n in ast.walk(ast.parse(tests)) if isinstance(n, ast.Name)}
+    except (SyntaxError, ValueError, RecursionError):
+        return {}  # exec reports the error
+    modules = {}
+    for n in sorted(names & (sys.stdlib_module_names - set(dir(builtins)))):
+        try:
+            modules[n] = importlib.import_module(n)
+        except Exception:  # a Windows-only or uninstalled module: the name is just a variable
+            pass
+    return modules
 
 
 def judge(requests, replies):
     spec = json.load(sys.stdin)
     verdict = os.fdopen(os.dup(1), "w")
     os.dup2(os.open(os.devnull, os.O_WRONLY), 1)  # nothing printed by tests or program may reach the verdict
-    sys.stdout.reconfigure(errors="replace")
+    cast(io.TextIOWrapper, sys.stdout).reconfigure(errors="replace")
     sys.set_int_max_str_digits(0)
     signal.signal(signal.SIGALRM, _alarm)
     res = {**NO_RESULT, "passed": []}
@@ -310,47 +340,92 @@ def _hidden():
     return [p for p in (f"{fyp}/data", f"{fyp}/cache", f"{fyp}/hf_cache") if os.path.isdir(p)]
 
 
-def _command(workdir, *role, hide=()):
-    return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
-            *(a for p in hide for a in ("--tmpfs", p)),
-            "--bind", workdir, "/tmp/w", "--chdir", "/tmp/w", "--setenv", "TMPDIR", "/tmp/w",
+def _command(tmp, work, *role, hide=()):
+    """Everything writable is a folder under the host's scratch folder, which `run_code` measures: bwrap 0.6
+    cannot cap a tmpfs, so the tmpfs mounts (/dev, hidden folders) are read-only."""
+    return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--remount-ro", "/dev", "--proc", "/proc",
+            *(a for p in hide for a in ("--tmpfs", p, "--remount-ro", p)),
+            "--bind", tmp, "/tmp", "--bind", work, "/tmp/w", "--chdir", "/tmp/w", "--setenv", "TMPDIR", "/tmp/w",
             "--unshare-all", "--die-with-parent", "--new-session",
-            "prlimit", "--as=4000000000", "--nproc=64", "--", sys.executable, "-I", os.path.abspath(__file__), *role]
+            "prlimit", "--as=4000000000", "--nproc=64", f"--fsize={SCRATCH_BYTES}",
+            "--", sys.executable, "-I", os.path.abspath(__file__), *role]
 
 
-def _as_pytest(gt):
-    """MBPP items list bare asserts: make each one a test function."""
-    if gt.get("kind") == "pytest":
-        return gt["tests"]
-    return gt.get("setup", "") + "".join(f"\ndef test_{i}():\n    {t.strip()}\n" for i, t in enumerate(gt["tests"]))
+class _Full(Exception):
+    pass
+
+
+def _check_scratch(root):
+    """Raise _Full once the sandboxes have written too much, or hidden a folder from the count."""
+    total = n = 0
+
+    def unreadable(e):
+        raise _Full(f"unreadable {e.filename}")
+
+    for folder, dirs, files in os.walk(root, onerror=unreadable):
+        for name in dirs + files:
+            n += 1
+            try:
+                total += os.lstat(os.path.join(folder, name)).st_blocks * 512
+            except FileNotFoundError:
+                pass
+        if n > SCRATCH_FILES or total > SCRATCH_BYTES:
+            raise _Full(f"{n} files, {total} bytes")
+
+
+def _wait(proc, spec, root, timeout):
+    """`communicate`, checking the scratch folder every POLL_S seconds."""
+    deadline = _time.monotonic() + timeout
+    data = spec
+    while True:
+        try:
+            out, _ = proc.communicate(data, timeout=POLL_S)
+            return out
+        except subprocess.TimeoutExpired:
+            data = None  # sent already
+            _check_scratch(root)
+            if _time.monotonic() > deadline:
+                raise
 
 
 def run_code(code, gt, timeout=TOTAL_S):
     """-> {ok, passed: [bool per test], outputs: [repr per call], err?}. `ok` means the entry function exists.
-    Both sandboxes: read-only file system, no network, 4 GB address space, one shared scratch folder."""
-    spec = json.dumps(dict(code=code, entry=gt["entry"], tests=_as_pytest(gt)))
+    Both sandboxes: read-only file system, no network, 4 GB address space, 64 MB of files between them.
+    Each has its own /tmp, but they share the working folder /tmp/w: tests of 85 kept KodCode items write a
+    file for the program to read or read one it writes (D-012), so a test that compares two files there
+    could be fooled."""
+    spec = json.dumps(dict(code=code, entry=gt["entry"], tests=gt["tests"]))
     req_r, req_w = os.pipe()
     rep_r, rep_w = os.pipe()
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as d:
+        dirs = {k: os.path.join(d, k) for k in ("worker_tmp", "judge_tmp", "w")}
+        for p in dirs.values():
+            os.mkdir(p)
         procs = []
         try:
             try:
-                procs.append(subprocess.Popen(_command(d, "worker", hide=_hidden()), stdin=req_r, stdout=rep_w,
+                procs.append(subprocess.Popen(_command(dirs["worker_tmp"], dirs["w"], "worker", hide=_hidden()), stdin=req_r, stdout=rep_w,
                                               stderr=subprocess.DEVNULL))
-                procs.append(subprocess.Popen(_command(d, "judge", str(req_w), str(rep_r)), pass_fds=(req_w, rep_r),
+                procs.append(subprocess.Popen(_command(dirs["judge_tmp"], dirs["w"], "judge", str(req_w), str(rep_r)), pass_fds=(req_w, rep_r),
                                               stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                               stderr=subprocess.DEVNULL, text=True))
             finally:
                 for fd in (req_r, req_w, rep_r, rep_w):
                     os.close(fd)  # so that either side's exit is seen by the other
-            out, _ = procs[1].communicate(spec, timeout=timeout)
-            return json.loads(out)
+            return json.loads(_wait(procs[1], spec, d, timeout))
+        except _Full as e:
+            return {**NO_RESULT, "err": f"scratch full: {e}"}
         except (subprocess.TimeoutExpired, OSError, ValueError) as e:
             return {**NO_RESULT, "err": type(e).__name__}
         finally:
             for p in procs:
                 p.kill()
                 p.wait()
+
+
+def all_passed(result):
+    """The program counts as correct: the entry function exists and every test passed."""
+    return bool(result["ok"] and result["passed"] and all(result["passed"]))
 
 
 if __name__ == "__main__":
